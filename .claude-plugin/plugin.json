@@ -1,0 +1,35 @@
+{
+  "name": "maestro",
+  "version": "0.16.0",
+  "description": "Opus na conversa principal; subagentes no Haiku ou no Sonnet conforme a tarefa; mostra a sessão na faixa, um painel lateral só com os subagentes, e o detalhe por modelo em /custos",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "modeloPrincipal": {
+      "type": "string",
+      "title": "Modelo da conversa principal",
+      "description": "ID do modelo que fica fixo na conversa (troque por um Sonnet nas sessões de rotina)",
+      "default": "claude-opus-5-6"
+    },
+    "modeloHaiku": {
+      "type": "string",
+      "title": "Modelo dos subagentes simples",
+      "description": "ID do modelo rápido: padrão dos subagentes e usado em buscas e leituras",
+      "default": "claude-haiku-5-5"
+    },
+    "modeloSonnet": {
+      "type": "string",
+      "title": "Modelo dos subagentes que raciocinam",
+      "description": "ID do modelo intermediário: só entra quando a conversa pedir sonnet para um subagente",
+      "default": "claude-sonnet-5-6"
+    },
+    "aprovacoesParaLiberar": {
+      "type": "number",
+      "title": "Aprovações para liberar um comando do Bash",
+      "description": "Depois de quantas aprovações suas um comando deixa de ser perguntado na sessão",
+      "default": 2
+    }
+  },
+  "author": {
+    "name": "tadeutorquato"
+  }
+}

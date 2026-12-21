@@ -1,0 +1,6 @@
+{
+  "name": "mods-maestro",
+  "owner": { "name": "tadeutorquato" },
+  "description": "Maestro: controle de modelos e de consumo para o Claude Code",
+  "plugins": [{ "name": "maestro", "source": "./" }]
+}
