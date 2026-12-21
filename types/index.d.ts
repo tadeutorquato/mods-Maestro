@@ -40,6 +40,8 @@ declare module 'claude-code' {
       pending: Choice | null
       agents: Shaped<Record<string, Agent>>
       agentsDone: number
+      // Quando o último subagente terminou (ms); 0 quando a linha já pode sumir.
+      agentsDoneAt: number
       tasks: Record<string, BgTask>
       approvals: Record<string, number>
       pulse: number

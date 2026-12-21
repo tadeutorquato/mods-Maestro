@@ -18,6 +18,10 @@ const pending = atom({ plugin: 'maestro', key: 'pending' } as const, null as Cho
 // Subagentes em execução, por id. Shape novo: versões antigas guardavam só o modelo.
 const agents = atom({ plugin: 'maestro', key: 'agents' } as const, {}, { shape: 'agents-2' })
 const agentsDone = atom({ plugin: 'maestro', key: 'agentsDone' } as const, 0)
+// A linha de concluídos fica 1 minuto na faixa depois que o último termina.
+const agentsDoneAt = atom({ plugin: 'maestro', key: 'agentsDoneAt' } as const, 0)
+const DONE_LINGER = 60_000
+let fading: { cancel: () => void } | null = null
 // Comandos do Bash e monitores em segundo plano ainda rodando, por id da tarefa.
 const tasks = atom({ plugin: 'maestro', key: 'tasks' } as const, {} as Record<string, BgTask>)
 // Aprovações de Bash dadas pela pessoa nesta sessão, por chave de comando (hooks/permissions.ts).
@@ -30,11 +34,12 @@ let beat: { cancel: () => void } | null = null
 // Fecha o painel 2s depois que o último subagente termina; um novo subagente cancela.
 let closing: { cancel: () => void } | null = null
 
-// Elementos da faixa que o usuário pode ocultar (/maestro elementos). Guardado: só os ocultos.
+// Instrumentos: os itens da faixa que o usuário pode ocultar (/maestro instrumentos). Guardado: true = oculto, false = mostrado de propósito; sem registro, vale o padrão.
 const minimized = atom({ plugin: 'maestro', key: 'minimized' } as const, {} as Record<string, boolean>)
-const hidden = atom({ plugin: 'maestro', key: 'hidden' } as const, {} as Record<string, boolean>)
+const HIDDEN_BY_DEFAULT: Record<string, boolean> = { custo: true, classificador: true }
+const hidden = atom({ plugin: 'maestro', key: 'hidden' } as const, HIDDEN_BY_DEFAULT)
 const ELEMENTS = [
-  { key: 'modelo', name: 'Modelo e motivo da escolha' },
+  { key: 'modelo', name: 'Modelo em uso' },
   { key: 'custo', name: 'Custo da sessão' },
   { key: 'estado', name: 'Indicador Maestro ativo' },
   { key: 'contexto', name: 'Barra de contexto' },
@@ -53,10 +58,10 @@ const METER_KEY: Record<string, string> = {
   spend_limit: 'gasto',
 }
 const ELEMENTS_PANE = 'maestro-elementos'
-const ELEMENTS_TITLE = 'Elementos do maestro'
+const ELEMENTS_TITLE = 'Instrumentos do maestro'
 
 const HELP =
-  'Uso: /maestro on | off | status | version | modelos | painel [on|off] | elementos [<nome> on|off] | permissoes [limpar | liberar <comando> | bloquear <comando>] (detalhes de custo: /custos)'
+  'Uso: /maestro on | off | status | version | modelos | painel [on|off] | instrumentos [<nome> on|off] | permissoes [limpar | liberar <comando> | bloquear <comando>] (detalhes de custo: /custos)'
 const WINDOWS: Record<string, string> = {
   five_hour: '5h',
   seven_day: '7d',
@@ -201,11 +206,9 @@ async function hidePanel($: EngineInterface) {
   await $.ui.close({ id: PANE })
 }
 
-// Mostra ou oculta um elemento da faixa; vale já na próxima pintura e fica guardado.
+// Mostra ou oculta um instrumento da faixa; vale já na próxima pintura e fica guardado.
 async function setShown($: EngineInterface, key: string, shown: boolean) {
-  const next = { ...(await read($, hidden)) }
-  if (shown) delete next[key]
-  else next[key] = true
+  const next = { ...(await read($, hidden)), [key]: !shown }
   await $.store.set('hidden', next)
   await update($, hidden, () => next)
 }
@@ -300,6 +303,16 @@ async function dropAgent($: EngineInterface, id: string) {
   if (!(id in (await read($, agents)))) return
   await update($, agents, all => Object.fromEntries(Object.entries(all).filter(([one]) => one !== id)))
   await update($, agentsDone, n => n + 1)
+  if (Object.keys(await read($, agents)).length > 0) return
+  const now = await $.clock.now()
+  await update($, agentsDoneAt, () => now)
+  fading?.cancel()
+  const timer: { cancel: () => void } = $.clock.every(DONE_LINGER, () => {
+    timer.cancel()
+    fading = null
+    void update($, agentsDoneAt, () => 0)
+  })
+  fading = timer
 }
 
 // Fica só o que o motor ainda tem em andamento: o que ele não lista mais foi encerrado sem aviso que chegasse aqui.
@@ -348,7 +361,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'maestro',
-      description: 'Maestro de modelos: on, off, status, painel, elementos',
+      description: 'Maestro de modelos: on, off, status, painel, instrumentos',
     })
     await $.command.register({
       name: 'custos',
@@ -357,7 +370,7 @@ export const register: Register = (on, options) => {
     const stored = (await $.store.get('isOn')) !== false
     await update($, isOn, () => stored)
     const savedHidden = (await $.store.get('hidden')) as Record<string, boolean> | undefined
-    await update($, hidden, () => savedHidden ?? {})
+    await update($, hidden, () => ({ ...HIDDEN_BY_DEFAULT, ...savedHidden }))
     const savedMin = (await $.store.get('minimized')) as Record<string, boolean> | undefined
     await update($, minimized, () => savedMin ?? {})
     await ensureAutoCompact($)
@@ -366,26 +379,27 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'maestro' }, async ($, e) => {
-    const cmd = e.args.trim().toLowerCase()
+    // "elementos" era o nome até a 0.16; segue valendo como atalho.
+    const cmd = e.args.trim().toLowerCase().replace(/^elementos\b/, 'instrumentos')
 
     if (cmd === 'on' || cmd === 'off') {
       await setRouting($, cmd === 'on')
 
       return { text: cmd === 'on' ? 'Maestro ligado.' : 'Maestro desligado.' }
     }
-    if (cmd === 'elementos') {
+    if (cmd === 'instrumentos') {
       const opened = await $.ui.open({ id: ELEMENTS_PANE, title: ELEMENTS_TITLE })
-      if (opened.isPlaced) return { text: 'Lista de elementos aberta.' }
+      if (opened.isPlaced) return { text: 'Lista de instrumentos aberta.' }
       const off = await read($, hidden)
       const lines = ELEMENTS.map(one => `- ${one.key}: ${off[one.key] === true ? 'oculto' : 'visível'} (${one.name})`)
 
-      return { text: ['Elementos da faixa (use /maestro elementos <nome> on|off):', ...lines].join('\n') }
+      return { text: ['Instrumentos da faixa (use /maestro instrumentos <nome> on|off):', ...lines].join('\n') }
     }
-    const toggle = /^elementos (\S+) (on|off)$/.exec(cmd)
+    const toggle = /^instrumentos (\S+) (on|off)$/.exec(cmd)
     if (toggle !== null) {
       const [, key = '', state] = toggle
       const element = ELEMENTS.find(one => one.key === key)
-      if (element === undefined) return { text: `Elemento desconhecido. Opções: ${ELEMENTS.map(one => one.key).join(', ')}.` }
+      if (element === undefined) return { text: `Instrumento desconhecido. Opções: ${ELEMENTS.map(one => one.key).join(', ')}.` }
       await setShown($, key, state === 'on')
 
       return { text: `${element.name}: ${state === 'on' ? 'visível' : 'oculto'}.` }
@@ -679,6 +693,9 @@ export const register: Register = (on, options) => {
     await read($, pulse)
     const running = Object.values(await read($, agents))
     const finished = await read($, agentsDone)
+    // Compara com o relógio também: se o mod recarregar, o cronômetro se perde e a próxima pintura já esconde.
+    const doneAt = await read($, agentsDoneAt)
+    const hasAgentNews = running.length > 0 || (doneAt > 0 && (await $.clock.now()) - doneAt < DONE_LINGER)
     const background = await backgroundCount($)
     const byTier = Object.entries(
       running.reduce<Record<string, number>>((all, one) => {
@@ -815,7 +832,7 @@ export const register: Register = (on, options) => {
               <Text dimColor>{backgroundParts(background).join(' · ')}</Text>
             </Box>
           )}
-          {shows('subagentes') && (running.length > 0 || finished > 0) && (
+          {shows('subagentes') && hasAgentNews && (
             <Box columnGap={1}>
               <Text bold={running.length > 0} color={running.length > 0 ? 'claude' : undefined} dimColor={running.length === 0}>
                 {running.length > 0 ? `◆ subagentes: ${running.length} ${running.length === 1 ? 'ativo' : 'ativos'}` : '◆ subagentes:'}
@@ -865,16 +882,16 @@ export const register: Register = (on, options) => {
             <Text dimColor>{` · ${backgroundParts(background).join(' · ')}`}</Text>
           </Box>
         )}
-        {shows('subagentes') && (
+        {shows('subagentes') && hasAgentNews && (
           <Box>
             <Text
               bold={running.length > 0}
               color={running.length > 0 ? 'claude' : undefined}
               dimColor={running.length === 0}
             >
-              {`◆ subagentes: ${running.length > 0 ? `${running.length} ${running.length === 1 ? 'ativo' : 'ativos'}` : 'nenhum ativo'}`}
+              {running.length > 0 ? `◆ subagentes: ${running.length} ${running.length === 1 ? 'ativo' : 'ativos'}` : '◆ subagentes:'}
             </Text>
-            {detail !== '' && <Text dimColor>{` · ${detail}`}</Text>}
+            <Text dimColor>{running.length > 0 && detail !== '' ? ` · ${detail}` : ` ${detail}`}</Text>
           </Box>
         )}
         {shows('classificador') && extra.length > 0 && (
@@ -923,14 +940,14 @@ export const register: Register = (on, options) => {
     )
   })
 
-  // A lista de elementos da faixa, cada um com seu interruptor.
+  // A lista de instrumentos da faixa, cada um com seu interruptor.
   on('ui.render', { component: 'Pane', requestId: ELEMENTS_PANE }, async ($, e) => {
     const { Box, Button, Text } = $.ui.resolve(e)
     const off = await read($, hidden)
 
     return (
       <Box flexDirection="column">
-        <Text bold>Elementos da faixa do maestro</Text>
+        <Text bold>Instrumentos da faixa do maestro</Text>
         <Text dimColor>Oculto some da tela; visível volta a aparecer.</Text>
         <Text> </Text>
         {ELEMENTS.map(one => {

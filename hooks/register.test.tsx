@@ -18,13 +18,13 @@ type World = {
   usd: number
   // Resultado de uma chamada de ferramenta, por tool_use_id.
   results: Record<string, unknown>
+  clock: ReturnType<typeof mock.clock>
 }
 
 // O fundo da cadeia: faz o papel do engine e anota o que o maestro pediu.
 function world(on: On): World {
-  const seen: World = { sent: [], status: [], toasts: [], opened: [], context: 0, usd: 1, results: {} }
+  const seen: World = { sent: [], status: [], toasts: [], opened: [], context: 0, usd: 1, results: {}, clock: mock.clock(on) }
   mock.store(on)
-  mock.clock(on)
   on('agent.list', () => ({ value: [] }))
   on('classic.Stop', () => ({}))
   on('classic.SubagentStop', () => ({}))
@@ -119,6 +119,7 @@ async function drawBand($: Engine, surface: 'terminal' | 'desktop' = 'terminal')
 test('ligado: a conversa principal fica no Opus no turno inteiro', async ($, on) => {
   const seen = world(on)
   await command($, 'on')
+  await command($, 'instrumentos classificador on')
   await $.turn.start({ text: 'crie um site do zero', turnId: 't1' })
   await step($, { turnId: 't1', index: 0, model: 'claude-sonnet-5-6', messageCount: 1 })
   await step($, { turnId: 't1', index: 1, model: 'claude-sonnet-5-6', messageCount: 3 })
@@ -196,6 +197,8 @@ test('/custos mostra os tokens de cada modelo, com cache', async ($, on) => {
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`barra mostra só a sessão atual e preserva a faixa de outro mod (${surface})`, async ($, on) => {
     world(on)
+    await command($, 'instrumentos custo on')
+    await command($, 'instrumentos classificador on')
     await command($, 'off')
     await $.turn.start({ text: 'oi', turnId: 't1' })
     await step($, { turnId: 't1', index: 0, model: 'claude-sonnet-5-6', messageCount: 1 })
@@ -313,7 +316,8 @@ test('segundo plano: o Stop descarta tarefa que o motor já não lista', async (
 })
 
 test('segundo plano: subagente encerrado pelo motor não conta, nem em dobro como concluído', async ($, on) => {
-  world(on)
+  const { clock } = world(on)
+  await clock.advance(1000)
   await command($, 'on')
   await $.turn.start({ text: 'x', turnId: 'a1', agentId: 'x' })
   expect(await drawBand($)).toContain('◆ em segundo plano: 1 rodando')
@@ -324,12 +328,12 @@ test('segundo plano: subagente encerrado pelo motor não conta, nem em dobro com
   expect(band).toContain('1 concluído')
 })
 
-test('segundo plano: inclui os subagentes em execução e some com o elemento oculto', async ($, on) => {
+test('segundo plano: inclui os subagentes em execução e some com o instrumento oculto', async ($, on) => {
   world(on)
   await command($, 'on')
   await $.turn.start({ text: 'x', turnId: 'a1', agentId: 'x' })
   expect(await drawBand($)).toContain('◆ em segundo plano: 1 rodando')
-  await command($, 'elementos fundo off')
+  await command($, 'instrumentos fundo off')
   expect(await drawBand($)).not.toContain('em segundo plano')
 })
 
@@ -388,49 +392,95 @@ test('o painel mostra só os subagentes: por subagente, o modelo e a última fer
   await pane.unmount()
 })
 
-test('elementos: abre a lista; ocultar tira da faixa e mostrar traz de volta', async ($, on) => {
+test('instrumentos: abre a lista; ocultar tira da faixa e mostrar traz de volta', async ($, on) => {
   const seen = world(on)
-  const ran = await command($, 'elementos')
-  expect(ran.text).toContain('Lista de elementos aberta')
+  const ran = await command($, 'instrumentos')
+  expect(ran.text).toContain('Lista de instrumentos aberta')
   expect(seen.opened).toContain('maestro-elementos')
 
   expect(await drawBand($)).toContain('Contexto')
-  await command($, 'elementos contexto off')
+  await command($, 'instrumentos contexto off')
   const without = await drawBand($)
   expect(without).not.toContain('Contexto')
   expect(without).toContain('Sessão')
-  await command($, 'elementos contexto on')
+  await command($, 'instrumentos contexto on')
   expect(await drawBand($)).toContain('Contexto')
 })
 
-test('elementos: oculta a linha de cima peça por peça e a de subagentes', async ($, on) => {
+test('instrumentos: oculta a linha de cima peça por peça e a de subagentes', async ($, on) => {
   world(on)
-  await command($, 'elementos custo off')
-  await command($, 'elementos estado off')
-  await command($, 'elementos subagentes off')
+  await command($, 'instrumentos custo off')
+  await command($, 'instrumentos estado off')
+  await command($, 'instrumentos subagentes off')
   const drawn = await drawBand($)
   expect(drawn).not.toContain('$1.00')
   expect(drawn).not.toContain('Maestro ativo')
   expect(drawn).not.toContain('subagentes:')
   expect(drawn).toContain('nenhuma resposta ainda')
-  await command($, 'elementos modelo off')
+  await command($, 'instrumentos modelo off')
   expect(await drawBand($)).not.toContain('Modelo')
 })
 
-test('elementos: nome desconhecido não muda nada', async ($, on) => {
+test('custo e motivo nascem ocultos; mostrar vale e fica', async ($, on) => {
   world(on)
-  const ran = await command($, 'elementos xyz off')
-  expect(ran.text).toContain('Elemento desconhecido')
+  await command($, 'on')
+  await $.turn.start({ text: 'oi', turnId: 't1' })
+  await step($, { turnId: 't1', index: 0, model: 'claude-opus-5-6', messageCount: 1 })
+  const quiet = await drawBand($)
+  expect(quiet).not.toContain('$1.00')
+  expect(quiet).not.toContain('Opus 5.6 fixo')
+  await command($, 'instrumentos custo on')
+  await command($, 'instrumentos classificador on')
+  // Outro instrumento mexido depois não devolve o padrão.
+  await command($, 'instrumentos uso off')
+  const full = await drawBand($)
+  expect(full).toContain('$1.00')
+  expect(full).toContain('Opus 5.6 fixo')
 })
 
-test('elementos: o painel lista cada elemento com o interruptor', async ($, on) => {
+test('a linha de subagentes some 1 minuto depois do último terminar e volta com um novo', async ($, on) => {
+  const { clock } = world(on)
+  await command($, 'on')
+  // O relógio simulado começa em zero, que o mod lê como "nada terminou".
+  await clock.advance(1000)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    await $.turn.start({ text: 'x', turnId: 'a1', agentId: 'x' })
+    await $.turn.complete({ turnId: 'a1', agentId: 'x', reason: 'answer' } as never)
+    await clock.advance(59_000)
+    expect(await drawBand($, surface)).toContain('concluído')
+    await clock.advance(1000)
+    expect(await drawBand($, surface)).not.toContain('subagentes')
+    await $.turn.start({ text: 'y', turnId: 'a2', agentId: 'y' })
+    await clock.advance(120_000)
+    expect(await drawBand($, surface)).toContain('1 ativo')
+    await $.turn.complete({ turnId: 'a2', agentId: 'y', reason: 'answer' } as never)
+    await clock.advance(60_000)
+  }
+})
+
+test('instrumentos: o nome antigo, elementos, segue funcionando', async ($, on) => {
+  world(on)
+  expect((await command($, 'elementos')).text).toContain('Lista de instrumentos aberta')
+  await command($, 'elementos contexto off')
+  expect(await drawBand($)).not.toContain('Contexto')
+  await command($, 'instrumentos contexto on')
+  expect(await drawBand($)).toContain('Contexto')
+})
+
+test('instrumentos: nome desconhecido não muda nada', async ($, on) => {
+  world(on)
+  const ran = await command($, 'instrumentos xyz off')
+  expect(ran.text).toContain('Instrumento desconhecido')
+})
+
+test('instrumentos: o painel lista cada instrumento com o interruptor', async ($, on) => {
   world(on)
   const pane = await $.ui.mount({
     plugin: 'maestro',
     surface: 'desktop',
     component: 'Pane',
     requestId: 'maestro-elementos',
-    props: { title: 'Elementos do maestro', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+    props: { title: 'Instrumentos do maestro', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
   })
   expect(JSON.stringify(await pane.drawn())).toContain('Barra de contexto')
   await pane.press({ key: 'toggle-contexto' })
@@ -577,7 +627,7 @@ test('conta quantas vezes cada modelo respondeu e separa os subagentes', async (
   expect(text).not.toContain('Advisor')
   const drawn = await drawBand($)
   expect(drawn).toContain('Opus 5.6 ×2 · Haiku 5.5 ×1 · Sonnet 5.6 ×1')
-  await command($, 'elementos uso off')
+  await command($, 'instrumentos uso off')
   expect(await drawBand($)).not.toContain('Opus 5.6 ×2')
 })
 

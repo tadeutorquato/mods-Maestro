@@ -1,6 +1,6 @@
 {
   "name": "maestro",
-  "version": "0.16.0",
+  "version": "0.18.0",
   "description": "Opus na conversa principal; subagentes no Haiku ou no Sonnet conforme a tarefa; mostra a sessão na faixa, um painel lateral só com os subagentes, e o detalhe por modelo em /custos",
   "types": "./types/index.d.ts",
   "userConfig": {

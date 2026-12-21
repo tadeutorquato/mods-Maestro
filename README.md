@@ -4,7 +4,7 @@ Mod do Claude Code que decide qual modelo faz cada parte do trabalho e mostra o 
 
 - **Conversa principal:** fica fixa num modelo só (Opus por padrão), para não perder o cache de prompt.
 - **Subagentes:** rodam no Haiku. Sobem para o Sonnet quando a conversa pede, e nunca rodam no Opus.
-- **Faixa:** modelo, custo, contexto e limites da sessão e da semana, com uma marca de ritmo que compara o uso com o tempo já decorrido.
+- **Faixa:** modelo, contexto e limites da sessão e da semana, com uma marca de ritmo que compara o uso com o tempo já decorrido.
 
 ![Faixa do Maestro com medidores lado a lado, uso por modelo e dois subagentes ativos](docs/faixa.svg)
 
@@ -13,6 +13,10 @@ Mod do Claude Code que decide qual modelo faz cada parte do trabalho e mostra o 
 O risco vertical nas barras de Sessão e Semana marca quanto do tempo da janela já passou. Se a barra passa bem do risco, o consumo está mais rápido que o tempo e aparece o aviso "acima do ritmo":
 
 ![Faixa do Maestro com o aviso de sessão acima do ritmo](docs/ritmo.svg)
+
+A linha de subagentes aparece enquanto há algum ativo e some 1 minuto depois que o último termina.
+
+O custo da sessão e o motivo do modelo começam ocultos. Para mostrá-los, abra `/maestro instrumentos`, ou use `/maestro instrumentos custo on` e `/maestro instrumentos classificador on`. O custo também está sempre em `/custos`.
 
 O botão à direita minimiza a faixa:
 
@@ -55,7 +59,7 @@ Leia antes de instalar:
 | `/maestro status` | Estado, modelos em uso e tarefas em segundo plano |
 | `/maestro modelos` | Quantas vezes cada modelo respondeu |
 | `/maestro painel [on\|off]` | Painel lateral dos subagentes |
-| `/maestro elementos [<nome> on\|off]` | Mostra ou oculta itens da faixa |
+| `/maestro instrumentos [<nome> on\|off]` | Mostra ou oculta os instrumentos (itens) da faixa. `elementos`, o nome antigo, continua valendo |
 | `/maestro permissoes [limpar \| liberar <comando> \| bloquear <comando>]` | Comandos do Bash liberados |
 | `/maestro version` | Versão instalada |
 | `/custos` | Custo da sessão e tokens por modelo |
