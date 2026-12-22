@@ -177,15 +177,15 @@ test('fork, retomada e maestro desligado não mexem no modelo do subagente', asy
   expect((await spawn($, { model: 'opus' })).model).toBe('opus')
 })
 
-test('/custos mostra os tokens de cada modelo, com cache', async ($, on) => {
+test('/maestro custos mostra os tokens de cada modelo, com cache', async ($, on) => {
   world(on)
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   await command($, 'off')
   await $.turn.start({ text: 'oi', turnId: 't1' })
   await step($, { turnId: 't1', index: 0, model: 'claude-sonnet-5-6', messageCount: 1 })
   const ran = await $.command.run({
-    command: 'custos',
-    args: '',
+    command: 'maestro',
+    args: 'custos',
     origin: { kind: 'composer' },
     presentation: { isFullscreen: false, columns: 120 },
   })

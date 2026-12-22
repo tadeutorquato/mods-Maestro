@@ -16,7 +16,7 @@ O risco vertical nas barras de Sessão e Semana marca quanto do tempo da janela 
 
 A linha de subagentes aparece enquanto há algum ativo e some 1 minuto depois que o último termina.
 
-O custo da sessão e o motivo do modelo começam ocultos. Para mostrá-los, abra `/maestro instrumentos`, ou use `/maestro instrumentos custo on` e `/maestro instrumentos classificador on`. O custo também está sempre em `/custos`.
+O custo da sessão e o motivo do modelo começam ocultos. Para mostrá-los, abra `/maestro instrumentos`, ou use `/maestro instrumentos custo on` e `/maestro instrumentos classificador on`. O custo também está sempre em `/maestro custos`.
 
 O botão à direita minimiza a faixa:
 
@@ -62,7 +62,7 @@ Leia antes de instalar:
 | `/maestro instrumentos [<nome> on\|off]` | Mostra ou oculta os instrumentos (itens) da faixa. `elementos`, o nome antigo, continua valendo |
 | `/maestro permissoes [limpar \| liberar <comando> \| bloquear <comando>]` | Comandos do Bash liberados |
 | `/maestro version` | Versão instalada |
-| `/custos` | Custo da sessão e tokens por modelo |
+| `/maestro custos` | Custo da sessão e tokens por modelo |
 
 ## Opções
 

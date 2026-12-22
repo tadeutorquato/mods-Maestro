@@ -61,7 +61,7 @@ const ELEMENTS_PANE = 'maestro-elementos'
 const ELEMENTS_TITLE = 'Instrumentos do maestro'
 
 const HELP =
-  'Uso: /maestro on | off | status | version | modelos | painel [on|off] | instrumentos [<nome> on|off] | permissoes [limpar | liberar <comando> | bloquear <comando>] (detalhes de custo: /custos)'
+  'Uso: /maestro on | off | status | version | modelos | painel [on|off] | instrumentos [<nome> on|off] | custos | permissoes [limpar | liberar <comando> | bloquear <comando>]'
 const WINDOWS: Record<string, string> = {
   five_hour: '5h',
   seven_day: '7d',
@@ -147,7 +147,7 @@ async function usesText($: EngineInterface) {
   return ['**Uso de modelos nesta sessão**', ...lines].join('\n')
 }
 
-// O relatório do /custos: tudo o que a faixa deixou de mostrar.
+// O relatório do /maestro custos: tudo o que a faixa deixou de mostrar.
 async function costs($: EngineInterface) {
   const usage = await $.session.usage()
   const all = Object.entries(await read($, byModel))
@@ -361,11 +361,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'maestro',
-      description: 'Maestro de modelos: on, off, status, painel, instrumentos',
-    })
-    await $.command.register({
-      name: 'custos',
-      description: 'Custo da sessão e tokens de cada modelo, com leitura e escrita de cache',
+      description: 'Maestro de modelos: on, off, status, custos, painel, instrumentos',
     })
     const stored = (await $.store.get('isOn')) !== false
     await update($, isOn, () => stored)
@@ -415,6 +411,7 @@ export const register: Register = (on, options) => {
       return { text: opened.isPlaced ? 'Painel aberto.' : `Painel não abriu: ${opened.reason}` }
     }
     if (cmd === 'permissoes' || cmd.startsWith('permissoes ')) return { text: await permissions($, cmd) }
+    if (cmd === 'custos') return { text: await costs($) }
     if (cmd === 'modelos') return { text: await usesText($) }
     if (cmd === 'version' || cmd === 'versao' || cmd === 'versão') return { text: `Maestro versão ${await version($)}.` }
     if (cmd === 'status' || cmd === '') {
@@ -433,8 +430,6 @@ export const register: Register = (on, options) => {
 
     return { text: HELP }
   })
-
-  on('command.run', { command: 'custos' }, async $ => ({ text: await costs($) }))
 
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
